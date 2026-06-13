@@ -7,3 +7,6 @@ node_modules/
 
 # OS / editor
 .DS_Store
+
+# local env (per-machine vault path for build deploy); .env.example is tracked
+.env
