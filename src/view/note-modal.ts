@@ -24,6 +24,7 @@ import {
 import { LOG_PREFIX } from '../constants';
 import { splitFrontmatter } from '../lib/frontmatter';
 import { pillLabel } from '../lib/pills';
+import { getPropertyMetaType } from '../lib/property-types';
 
 /** What the select editor needs to open anchored to a property row / cell. */
 export interface OpenSelectOpts {
@@ -66,6 +67,8 @@ export class NotePageModal extends Modal {
 	private bodyArea!: HTMLTextAreaElement;
 	/** Lifetime owner for MarkdownRenderer children; replaced per render. */
 	private renderComp: Component | null = null;
+	/** Same role as {@link renderComp}, but for property-value markdown — rows re-render independently of the body. */
+	private propsRenderComp: Component | null = null;
 	private saveTimer: number | null = null;
 	/** True while the textarea holds keystrokes not yet written to disk. */
 	private dirty = false;
@@ -227,6 +230,12 @@ export class NotePageModal extends Modal {
 	}
 
 	private renderPropertyRows(props: Record<string, unknown>): void {
+		// A fresh Component per render drops the previous render's children,
+		// same reasoning as renderComp for the body (MarkdownRenderer attaches
+		// child renderers to whichever Component it's given).
+		this.propsRenderComp?.unload();
+		this.propsRenderComp = new Component();
+		this.propsRenderComp.load();
 		this.propsEl.empty();
 		for (const [key, value] of Object.entries(props)) {
 			this.renderPropertyRow(key, value);
@@ -285,11 +294,33 @@ export class NotePageModal extends Modal {
 		// No stripPath here: these are raw frontmatter scalars (text, numbers,
 		// dates), not link/file paths, so a "/" in the value is real content,
 		// not a path separator to truncate.
-		if (this.isEmpty(value)) this.renderEmpty(valueEl);
-		else valueEl.createSpan({ text: this.formatScalar(value) });
+		if (this.isEmpty(value)) {
+			this.renderEmpty(valueEl);
+		} else {
+			const strVal = this.formatScalar(value);
+			const metaType = getPropertyMetaType(this.app, key);
+			if (metaType === undefined || metaType === 'text' || metaType === 'multitext') {
+				// The standard `markdown-rendered` class (the same one
+				// Obsidian's own reading view carries) so a theme or CSS
+				// snippet scoped to it — highlight color, callouts, anything
+				// beyond bare markdown-it output — applies here too.
+				valueEl.addClass('markdown-rendered');
+				// renderPropertyRow is only ever called from renderPropertyRows,
+				// which always sets this right before — never null here.
+				void MarkdownRenderer.render(
+					this.app, strVal, valueEl, this.file.path, this.propsRenderComp!,
+				);
+			} else {
+				valueEl.createSpan({ text: strVal });
+			}
+		}
 		if (editable) {
 			valueEl.addClass('ntn-page-prop-editable');
-			valueEl.addEventListener('click', () => this.editScalar(valueEl, key, value));
+			valueEl.addEventListener('click', (evt) => {
+				// Don't hijack clicks on links rendered inside the value.
+				if ((evt.target as HTMLElement).closest('a')) return;
+				this.editScalar(valueEl, key, value);
+			});
 		}
 	}
 
@@ -422,6 +453,8 @@ export class NotePageModal extends Modal {
 		this.deps.closeSelect();
 		this.renderComp?.unload();
 		this.renderComp = null;
+		this.propsRenderComp?.unload();
+		this.propsRenderComp = null;
 		if (this.saveTimer !== null) this.contentEl.win.clearTimeout(this.saveTimer);
 		// Final flush so the last keystrokes and title edit are never lost.
 		// Runs async (Modal.onClose is typed void); the input elements stay

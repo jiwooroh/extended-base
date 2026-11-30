@@ -22,7 +22,7 @@ import {
 } from 'obsidian';
 import { LOG_PREFIX, NOTION_TABLE_VIEW } from '../constants';
 import { PinnedColors, applyPillColor, colorByName, resolvePillColor, resolvePillOpacity } from '../lib/colors';
-import { PillDetection, buildDefaultSelectOrder, computePillProps, parsePinnedColors, pillLabel, stripPath } from '../lib/pills';
+import { PillDetection, computePillProps, parsePinnedColors, pillLabel, stripPath } from '../lib/pills';
 import { buildFolderGroups, buildGroupTree, countEntries, GroupNode, hideSoleTopLevelFolder, isGroupedByFolder } from '../lib/groups';
 import { getPropertyIcon, getPropertyMetaType, isEditableProp, propBareName } from '../lib/property-types';
 import { syncPillColorToPrettyProperties } from '../lib/pretty-properties-sync';
@@ -102,7 +102,6 @@ export class NotionTableView extends BasesView {
 		this.pinnedColors = parsePinnedColors(this.config.get('pinnedColors'));
 		this.titleIconCfg = readTitleIconConfig(this.config);
 		this.syncPP = this.config.get('syncPrettyProperties') === true;
-		const sortState = this.getSortState();
 
 		const table = root.createEl('table', { cls: 'ntn-table' });
 
@@ -121,8 +120,8 @@ export class NotionTableView extends BasesView {
 			const th = headRow.createEl('th', { cls: 'ntn-th', attr: { 'data-ntn-prop': prop } });
 
 			// Icon + title live in one flex wrapper so they line up on a shared
-			// baseline (this is also the click-to-sort / press-and-drag-to-reorder
-			// target — the resizer handle sits outside it).
+			// baseline (this is also the press-and-drag-to-reorder target — the
+			// resizer handle sits outside it).
 			const titleWrap = th.createDiv({ cls: 'ntn-th-title' });
 
 			const icon = columnIcons[prop] || getPropertyIcon(this.app, prop);
@@ -132,18 +131,13 @@ export class NotionTableView extends BasesView {
 			const titleText = customNames[prop] || this.config.getDisplayName(prop);
 			const titleSpan = titleWrap.createSpan({ text: titleText, cls: 'ntn-th-title-text' });
 
-			if (sortState?.prop === prop) {
-				const sortIcon = titleWrap.createSpan({ cls: 'ntn-th-sort-icon' });
-				setIcon(sortIcon, sortState.direction === 'asc' ? 'arrow-up' : 'arrow-down');
-			}
-
 			// Double-click (or the context menu below) to rename.
 			titleSpan.addEventListener('dblclick', (e) => {
 				e.stopPropagation();
 				this.startRename(titleSpan, prop, titleText);
 			});
 
-			// Click to sort by this column; press-and-drag to reorder columns.
+			// Press-and-drag to reorder columns.
 			this.setupHeaderInteraction(th, titleWrap, prop, props);
 
 			// Context menu: icon, rename, wrap, colors.
@@ -251,9 +245,6 @@ export class NotionTableView extends BasesView {
 		const roots = folderGrouped
 			? hideSoleTopLevelFolder(buildFolderGroups(this.data.groupedData))
 			: buildGroupTree(this.data.groupedData);
-		if (sortState) {
-			for (const rootNode of roots.values()) this.applySortToTree(rootNode, sortState);
-		}
 
 		const renderNode = (node: GroupNode, depth: number) => {
 			if (limit !== 'all' && renderedCount >= limit) return;
@@ -450,33 +441,11 @@ export class NotionTableView extends BasesView {
 		this.config.set('columnOrder', without);
 	}
 
-	/** The current header-click sort, if any. */
-	private getSortState(): { prop: BasesPropertyId; direction: 'asc' | 'desc' } | null {
-		const raw = this.config.get('ntnSort') as { prop?: string; direction?: string } | null | undefined;
-		if (!raw || !raw.prop) return null;
-		return { prop: raw.prop as BasesPropertyId, direction: raw.direction === 'desc' ? 'desc' : 'asc' };
-	}
-
-	/** Cycle a column's sort: none -> ascending -> descending -> none. Single-column, like Notion. */
-	private toggleSort(prop: BasesPropertyId): void {
-		const current = this.getSortState();
-		let next: { prop: BasesPropertyId; direction: 'asc' | 'desc' } | null;
-		if (!current || current.prop !== prop) {
-			next = { prop, direction: 'asc' };
-		} else if (current.direction === 'asc') {
-			next = { prop, direction: 'desc' };
-		} else {
-			next = null;
-		}
-		this.config.set('ntnSort', next);
-	}
-
 	/**
-	 * A plain click sorts; a click that turns into a drag reorders. Both
-	 * gestures start the same way, so tell them apart by movement past a
-	 * small threshold, then commit to one interpretation for the gesture.
-	 * The second click of a double-click (renaming) is swallowed by the
-	 * pending-timer dance in {@link scheduleSortToggle} so it never sorts.
+	 * Press-and-drag a header to reorder columns — sorting itself is left
+	 * entirely to Bases' own native Sort toolbar (its result arrives
+	 * pre-sorted; this view never re-sorts it), so a plain click here does
+	 * nothing.
 	 */
 	private setupHeaderInteraction(
 		th: HTMLElement,
@@ -489,8 +458,8 @@ export class NotionTableView extends BasesView {
 
 		titleWrap.addEventListener('pointerdown', (e: PointerEvent) => {
 			if (e.button !== 0) return;
-			// Let a click inside the active rename input place the caret instead
-			// of scheduling a sort toggle or starting a column drag.
+			// Let a click inside the active rename input place the caret
+			// instead of starting a column drag.
 			if ((e.target as HTMLElement).closest('.ntn-rename-input')) return;
 			const startX = e.clientX;
 			const startY = e.clientY;
@@ -529,93 +498,12 @@ export class NotionTableView extends BasesView {
 				clearIndicator();
 				if (dragging && targetProp && targetProp !== prop) {
 					this.reorderColumn(props, prop, targetProp, insertAfter);
-				} else if (!dragging) {
-					this.scheduleSortToggle(prop);
 				}
 			};
 
 			doc.addEventListener('pointermove', onMove);
 			doc.addEventListener('pointerup', onUp);
 		});
-	}
-
-	/** Pending single-click sort toggle; a second click within the window cancels it (see {@link setupHeaderInteraction}). */
-	private sortClickTimer: number | null = null;
-
-	private scheduleSortToggle(prop: BasesPropertyId): void {
-		if (this.sortClickTimer !== null) {
-			window.clearTimeout(this.sortClickTimer);
-			this.sortClickTimer = null;
-			return;
-		}
-		this.sortClickTimer = window.setTimeout(() => {
-			this.sortClickTimer = null;
-			this.toggleSort(prop);
-		}, 250);
-	}
-
-	/** Sort every group's entries by `sortState`, recursing into nested groups. */
-	private applySortToTree(
-		node: GroupNode,
-		sortState: { prop: BasesPropertyId; direction: 'asc' | 'desc' },
-	): void {
-		const dir = sortState.direction === 'asc' ? 1 : -1;
-		node.entries.sort((a, b) => dir * this.compareEntries(a, b, sortState.prop));
-		for (const child of node.children.values()) this.applySortToTree(child, sortState);
-	}
-
-	/**
-	 * Compare two entries by one property. Pill/select columns sort by their
-	 * option order — a user-defined order (the select editor's drag handles)
-	 * if one's been set, otherwise the same first-seen order the select
-	 * editor's dropdown already shows — never alphabetically; numbers and
-	 * booleans compare numerically; everything else falls back to a
-	 * locale/numeric string compare (which also sorts ISO dates correctly).
-	 */
-	private compareEntries(a: BasesEntry, b: BasesEntry, prop: BasesPropertyId): number {
-		const va = a.getValue(prop);
-		const vb = b.getValue(prop);
-		const aNullish = isNullish(va);
-		const bNullish = isNullish(vb);
-		if (aNullish && bNullish) return 0;
-		if (aNullish) return -1;
-		if (bNullish) return 1;
-
-		if (this.pills.pillProps.has(prop)) {
-			const order = this.getSelectOrder(prop);
-			if (order) {
-				const sa = (valueToStrings(va)[0] ?? '').toLowerCase();
-				const sb = (valueToStrings(vb)[0] ?? '').toLowerCase();
-				const ia = order.indexOf(sa);
-				const ib = order.indexOf(sb);
-				if (ia === -1 && ib === -1) return sa.localeCompare(sb);
-				if (ia === -1) return 1;
-				if (ib === -1) return -1;
-				return ia - ib;
-			}
-		}
-
-		if (va instanceof NumberValue && vb instanceof NumberValue) {
-			return Number(va.toString()) - Number(vb.toString());
-		}
-		if (va instanceof BooleanValue && vb instanceof BooleanValue) {
-			return Number(va.isTruthy()) - Number(vb.isTruthy());
-		}
-		return va.toString().localeCompare(vb.toString(), undefined, { sensitivity: 'base', numeric: true });
-	}
-
-	/**
-	 * The option order to sort a select/pill property by: the user's saved
-	 * order if one's been set, otherwise the same first-seen order the
-	 * select editor's dropdown shows for it; null only when the property has
-	 * no known values at all yet.
-	 */
-	private getSelectOrder(prop: BasesPropertyId): string[] | null {
-		const bare = propBareName(prop);
-		const stored = this.getSelectOptionOrder(bare);
-		if (stored.length) return stored;
-		const fallback = buildDefaultSelectOrder(this.data.data, prop);
-		return fallback.length ? fallback : null;
 	}
 
 	/** Swap a header title for an inline rename input; Enter/blur commits, Esc cancels. */
@@ -792,7 +680,12 @@ export class NotionTableView extends BasesView {
 		}
 
 		// ---- Plain values: native render, click-to-edit for note.* ----
-		const cellEl = td.createDiv({ cls: 'ntn-cell' });
+		// The standard `markdown-rendered` class (the same one Obsidian's own
+		// reading view carries) so a theme or CSS snippet that scopes its
+		// rules to it — highlight color, callouts, anything beyond bare
+		// markdown-it output — actually applies here too, not just in an
+		// actual Obsidian pane.
+		const cellEl = td.createDiv({ cls: 'ntn-cell markdown-rendered' });
 		if (!isNullish(value)) {
 			const raw = value.toString();
 			// stripPath is for link/file paths only ("Folder/Note" -> "Note");
