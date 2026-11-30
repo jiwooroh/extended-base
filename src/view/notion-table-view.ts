@@ -22,7 +22,7 @@ import {
 } from 'obsidian';
 import { LOG_PREFIX, NOTION_TABLE_VIEW } from '../constants';
 import { PinnedColors, applyPillColor, colorByName, resolvePillColor, resolvePillOpacity } from '../lib/colors';
-import { PillDetection, computePillProps, parsePinnedColors, pillLabel, stripPath } from '../lib/pills';
+import { PillDetection, computePillProps, parsePinnedColors, pillLabel } from '../lib/pills';
 import { buildFolderGroups, buildGroupTree, countEntries, GroupNode, hideSoleTopLevelFolder, isGroupedByFolder } from '../lib/groups';
 import { getPropertyIcon, getPropertyMetaType, isEditableProp, propBareName } from '../lib/property-types';
 import { syncPillColorToPrettyProperties } from '../lib/pretty-properties-sync';
@@ -687,16 +687,16 @@ export class NotionTableView extends BasesView {
 		// actual Obsidian pane.
 		const cellEl = td.createDiv({ cls: 'ntn-cell markdown-rendered' });
 		if (!isNullish(value)) {
+			// A link/file value always renders through Bases' own native Value
+			// renderer, never through MarkdownRenderer — that path strips the
+			// value down to a bare display string for a clean truncation
+			// (e.g. "Folder/Note" -> "Note"), which also strips away the only
+			// thing that made it a real, clickable, navigate-on-click link.
+			const isLink = value instanceof LinkValue || value instanceof FileValue;
 			const raw = value.toString();
-			// stripPath is for link/file paths only ("Folder/Note" -> "Note");
-			// applying it to freeform text truncates any value that happens to
-			// contain a "/" (a fraction, a date, a unit like "km/h", …).
-			const strVal = (value instanceof LinkValue || value instanceof FileValue)
-				? stripPath(raw)
-				: raw;
 			const metaType = getPropertyMetaType(this.app, prop);
-			if (strVal && (!metaType || metaType === 'text' || metaType === 'multitext')) {
-				void MarkdownRenderer.render(this.app, strVal, cellEl, entry.file.path, this);
+			if (!isLink && raw && (!metaType || metaType === 'text' || metaType === 'multitext')) {
+				void MarkdownRenderer.render(this.app, raw, cellEl, entry.file.path, this);
 			} else {
 				value.renderTo(cellEl, this.app.renderContext);
 			}

@@ -128,27 +128,11 @@ export function computePillProps(
 
 /**
  * Display text for a pill value: strips only a leading `#` (tag syntax).
- * Unlike {@link stripPath} (for link/file-path values in plain cells), a
- * pill shows its value in full, including any `/` — a select option
+ * A pill shows its value in full, including any `/` — a select option
  * legitimately named "A/B" reads as "A/B", not truncated down to "B".
  */
 export function pillLabel(raw: string): string {
 	return raw.replace(/^#/, '');
-}
-
-
-/** Parse the `pinnedColors` view option (`value=color` entries) into a map. */
-export function stripPath(str: string): string {
-	if (!str || typeof str !== 'string') return str;
-	if (str.match(/^https?:\/\//)) return str; // Keep URLs
-	if (str.match(/\[\[.*?\]\]/)) return str; // Keep Wiki links
-	if (str.includes(',')) {
-		return str.split(',').map(s => {
-			const trimmed = s.trim();
-			return trimmed.split('/').pop() || trimmed;
-		}).join(', ');
-	}
-	return str.split('/').pop() || str;
 }
 
 /**
