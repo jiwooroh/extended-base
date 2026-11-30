@@ -539,7 +539,12 @@ export class NotionBoardView extends BasesView {
 		}
 
 		// ---- Plain values: native render, click-to-edit for note.* ----
-		const cellEl = td.createDiv({ cls: 'ntn-cell' });
+		// The standard `markdown-rendered` class (the same one Obsidian's own
+		// reading view carries) so a theme or CSS snippet that scopes its
+		// rules to it — highlight color, callouts, anything beyond bare
+		// markdown-it output — actually applies here too, not just in an
+		// actual Obsidian pane.
+		const cellEl = td.createDiv({ cls: 'ntn-cell markdown-rendered' });
 		if (!isNullish(value)) {
 			const raw = value.toString();
 			// stripPath is for link/file paths only ("Folder/Note" -> "Note");

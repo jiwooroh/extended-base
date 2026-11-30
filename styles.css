@@ -147,15 +147,6 @@
 	flex-shrink: 0;
 }
 
-.ntn-th-sort-icon {
-	display: inline-flex;
-	align-items: center;
-	margin-left: 4px;
-	opacity: 0.8;
-	flex-shrink: 0;
-}
-
-.ntn-th-sort-icon svg,
 .ntn-th-icon svg {
 	width: 12px;
 	height: 12px;
@@ -541,7 +532,16 @@
 .ntn-cell h3,
 .ntn-cell h4,
 .ntn-cell h5,
-.ntn-cell h6 {
+.ntn-cell h6,
+.ntn-page-prop-value p,
+.ntn-page-prop-value ul,
+.ntn-page-prop-value ol,
+.ntn-page-prop-value h1,
+.ntn-page-prop-value h2,
+.ntn-page-prop-value h3,
+.ntn-page-prop-value h4,
+.ntn-page-prop-value h5,
+.ntn-page-prop-value h6 {
 	margin: 0;
 }
 
