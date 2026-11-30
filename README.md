@@ -362,6 +362,23 @@ Source layout:
 
 ## Changelog
 
+### 1.7.0
+
+- **Fixed:** the table view's own column-header-click sort competed
+  with Bases' native Sort toolbar — once engaged, it permanently
+  overrode whatever order the toolbar produced, with no visible link
+  between the two. Sorting is now Bases' native Sort menu's job alone,
+  consistently across all four views (list/board/feed already worked
+  this way); a header click no longer does anything, though
+  drag-to-reorder columns still does.
+- **Fixed:** rendered text — property values in the page panel, and
+  table/list/board cell values — didn't carry the standard
+  `markdown-rendered` class Obsidian's own reading view uses, so a
+  theme or CSS snippet scoped to it (a custom highlight color, a
+  callout style, anything beyond bare markdown) never applied. The
+  page panel's property values are also now rendered as real markdown
+  instead of plain text.
+
 ### 1.6.0
 
 - **Fixed:** the board view's folder-grouped subgroups were flattened
