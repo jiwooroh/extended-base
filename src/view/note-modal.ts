@@ -291,9 +291,9 @@ export class NotePageModal extends Modal {
 		}
 
 		// ---- Plain values: click-to-edit inline ----
-		// No stripPath here: these are raw frontmatter scalars (text, numbers,
-		// dates), not link/file paths, so a "/" in the value is real content,
-		// not a path separator to truncate.
+		// These are raw frontmatter scalars (text, numbers, dates), not
+		// link/file values, so a "/" in the value is real content, never a
+		// path separator to strip.
 		if (this.isEmpty(value)) {
 			this.renderEmpty(valueEl);
 		} else {
